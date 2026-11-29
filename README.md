@@ -35,9 +35,19 @@ Hệ thống được thiết kế theo mô hình Microservices hiện đại, �
 [ AI Service (Python FastAPI) ]  [ Relational DB ]            [ Vector DB Engine ]
 • Hybrid Retrieval (BM25 + Vector) • Users & Auth (JWT)       • 1.543 Chunks Quy chế
 • Embedding: BAAI/bge-m3          • Chat Sessions & Messages  • PostgreSQL 17
-• Reranker: BGE-Reranker-v2-m3    • Feedbacks & Logs          • Extension pgvector (HNSW)
-• LLM: Ollama Qwen2.5 / Gemini    • Document Metadata
+• Reranker: BGE-Reranker-v2-m3    • Feedbacks & A/B Votes     • Extension pgvector (HNSW)
+• LLM: Ollama Qwen2.5 / Gemma 3   • Document Metadata
+  / Gemini (SSE Streaming & A/B)
 ```
+
+---
+
+## ✨ Tính năng Mới & Nổi bật
+
+- **Phản hồi Real-time (SSE Streaming):** Token câu trả lời được truyền trực tiếp từ AI Service (`/answer/stream`) → Spring Boot `SseEmitter` (`/api/chat/stream`) → Nginx (tắt buffer) → React UI theo thời gian thực.
+- **So sánh 2 Mô hình (Blind A/B Evaluation):** Chế độ **`So sánh 2 Model (Blind A/B)`** cho phép chạy song song 2 mô hình trên cùng một ngữ cảnh truy xuất (mặc định `qwen2.5:3b` và `gemma3:4b` qua Ollama local), tráo ngẫu nhiên & ẩn danh vị trí A/B khi sinh câu trả lời, chỉ tiết lộ tên model sau khi người dùng bình chọn (`A tốt hơn` / `B tốt hơn` / `Tương đương` / `Cả hai chưa tốt`).
+- **Thống kê Đánh giá Người thật (`/admin`):** Lưu toàn bộ lượt so sánh vào bảng `model_comparisons` (Flyway `V4`) và hiển thị bảng xếp hạng tỉ lệ thắng (Win Rate) cùng lịch sử bình chọn trên trang Quản trị.
+- **Giao diện Đồng nhất:** Cả chế độ hỏi đáp chuẩn và 2 cột so sánh A/B dùng chung cấu trúc hiển thị (`FormattedAnswer`, citation pills `Căn cứ:`, Source Drawer) cùng Auth Modal thiết kế mới.
 
 ---
 
@@ -45,11 +55,11 @@ Hệ thống được thiết kế theo mô hình Microservices hiện đại, �
 
 | Thành phần | Công nghệ | Chi tiết |
 | :--- | :--- | :--- |
-| **Frontend** | React 19, TypeScript, Vite | Nginx reverse proxy, Responsive UI, Markdown & Math formatting |
-| **Backend API** | Spring Boot 3.5, Java 17 | Spring Security 6, Nimbus JWT, Bucket4j Rate Limiting, REST API |
-| **Database** | PostgreSQL 17 + pgvector | HNSW Vector Index, Quan hệ người dùng & phiên chat |
-| **AI Engine** | FastAPI, PyTorch, HuggingFace | `BAAI/bge-m3` (1024 dims), `BAAI/bge-reranker-v2-m3` |
-| **Mô hình LLM** | Ollama / Google Gemini | Primary: `qwen2.5:3b`, Fallback: `qwen2.5:7b` / `gemini-1.5-flash` |
+| **Frontend** | React 19, TypeScript, Vite | Nginx reverse proxy (no-buffer SSE), Streaming UI, Blind A/B Compare, Responsive UI |
+| **Backend API** | Spring Boot 3.5, Java 17 | Spring Security 6, Nimbus JWT, `SseEmitter` Streaming, Flyway Migrations (`V1`–`V4`), Rate Limiting |
+| **Database** | PostgreSQL 17 + pgvector | HNSW Vector Index, Người dùng, Phiên chat, Feedback & `model_comparisons` |
+| **AI Engine** | FastAPI, PyTorch, HuggingFace | `BAAI/bge-m3` (1024 dims), `BAAI/bge-reranker-v2-m3`, SSE Token Streaming |
+| **Mô hình LLM** | Ollama / Google Gemini | Primary: `qwen2.5:3b`, Compare: `gemma3:4b`, Fallback: `qwen2.5:7b` / Gemini |
 | **DevOps / Deploy**| Docker Compose, Cloudflare Tunnel | Multi-stage Dockerfile, `./scripts/tunnel.sh` |
 
 ---
@@ -58,7 +68,11 @@ Hệ thống được thiết kế theo mô hình Microservices hiện đại, �
 
 ### 1. Yêu cầu Tiền đề
 - **Docker** & **Docker Compose v2** (đã bật Docker Desktop hoặc Docker Engine).
-- (Tùy chọn cho local LLM): **Ollama** đang chạy trên máy (`ollama run qwen2.5:3b`).
+- (Tùy chọn cho local LLM): **Ollama** đang chạy trên máy:
+  ```bash
+  ollama pull qwen2.5:3b
+  ollama pull gemma3:4b   # Cần thiết nếu dùng chế độ So sánh 2 Model (Blind A/B)
+  ```
 
 ### 2. Thiết lập Biến môi trường
 Sao chép tệp mẫu và cập nhật các thông số bảo mật:
@@ -96,8 +110,8 @@ Hệ thống đã được nạp sẵn dữ liệu 1.543 chunks quy chế và ch
 
 | Vai trò | Email đăng nhập | Mật khẩu | Quyền hạn |
 | :--- | :--- | :--- | :--- |
-| **ADMIN** | `admin@iuh.edu.vn` | `AdminPassword123@` | Truy cập trang Quản trị `/admin`, theo dõi chỉ mục pgvector, quản lý câu hỏi gợi ý, upload văn bản mới. |
-| **STUDENT** | Đăng ký trực tiếp tại trang web | Tùy chọn | Hỏi đáp AI, lưu lịch sử phiên chat, đánh giá phản hồi (Like/Dislike). |
+| **ADMIN** | `admin@iuh.edu.vn` | `AdminPassword123@` | Truy cập trang Quản trị `/admin`, theo dõi chỉ mục pgvector, quản lý câu hỏi gợi ý, upload văn bản mới và xem bảng xếp hạng đánh giá Model A/B. |
+| **STUDENT** | Đăng ký trực tiếp tại trang web | Tùy chọn | Hỏi đáp AI (streaming), so sánh & bình chọn 2 mô hình A/B, lưu lịch sử phiên chat, đánh giá phản hồi (Like/Dislike). |
 
 ---
 
@@ -113,10 +127,12 @@ Hệ thống đã được nạp sẵn dữ liệu 1.543 chunks quy chế và ch
 | `FRONTEND_ORIGIN` | `http://localhost:5173,...` | Nguồn gốc được phép gọi CORS. |
 | `LLM_PROVIDER` | `ollama` | Provider LLM chính (`ollama` hoặc `gemini`). |
 | `LLM_MODEL` | `qwen2.5:3b` | Tên model chính (tối ưu tốc độ ~4-8s). |
+| `LLM_COMPARE_PROVIDER` | `ollama` | Provider của mô hình thứ 2 trong chế độ So sánh A/B. |
+| `LLM_COMPARE_MODEL` | `gemma3:4b` | Mô hình thứ 2 chạy đối chứng với `LLM_MODEL`. |
 | `LLM_FALLBACK_PROVIDER` | `ollama` | Provider dự phòng khi model chính lỗi. |
 | `LLM_FALLBACK_MODEL` | `qwen2.5:7b` | Model dự phòng. |
 | `LLM_TEMPERATURE` | `0.2` | Nhiệt độ sinh từ (thấp để trả lời căn cứ thực tế). |
-| `LLM_MAX_OUTPUT_TOKENS` | `300` | Giới hạn độ dài sinh từ để phản hồi siêu tốc. |
+| `LLM_MAX_OUTPUT_TOKENS` | `1024` | Giới hạn số token sinh ra (đủ cho câu trả lời hoàn chỉnh kèm trích dẫn Điều/Khoản). |
 | `EMBEDDING_MODEL` | `BAAI/bge-m3` | Mô hình nhúng đa ngôn ngữ 1024 chiều. |
 | `RERANK_MODEL` | `BAAI/bge-reranker-v2-m3` | Mô hình Cross-Encoder tái xếp hạng ngữ nghĩa. |
 
